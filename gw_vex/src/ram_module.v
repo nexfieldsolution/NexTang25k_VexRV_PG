@@ -28,8 +28,9 @@ begin
             if(WEM[i])
                 core_mem[ADR][i*8 +: 8] <= D[i*8 +: 8];
         end
+    end else begin
+        out_reg <= core_mem[ADR];
     end
-    out_reg <= core_mem[ADR];
 end
 
 initial begin : init_mem

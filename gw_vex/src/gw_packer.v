@@ -9,13 +9,26 @@ module gw_packer(
     output jtag_tdo,
     input jtag_tck,
 
-    output tx_p
+    output tx_p,
+    output led,
+    output led_done
 );
 
 wire debug_rst_out;
 wire sys_rst;
 
 assign sys_rst = rst || debug_rst_out;
+
+assign led = 1'b1;
+
+/* GPIO @ 0x80000020 - bit0 = led_done */
+reg gpio_led;
+always@(posedge clk or posedge sys_rst) begin
+    if(sys_rst) gpio_led <= 1'b0;
+    else if(ext_oe && ext_adr == 10'h020)
+        gpio_led <= ext_do[0];
+end
+assign led_done = gpio_led;
 
 
 
