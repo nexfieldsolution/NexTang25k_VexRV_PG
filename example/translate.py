@@ -10,6 +10,12 @@ def convert_byte_to_hex(byte_file, hex_file):
     with open(byte_file, 'rb') as f_in:
         with open(hex_file, 'w') as f_out:
             byte_data = f_in.read()
+            
+            # 마지막 문자열(.rodata)이 4바이트 배수가 아닐 때 깨지는 문제 방지
+            padding_length = (4 - (len(byte_data) % 4)) % 4
+            if padding_length > 0:
+                byte_data += b'\x00' * padding_length
+                
             swapped_data = swap_endianness(byte_data)
             hex_data = swapped_data.hex()
 
