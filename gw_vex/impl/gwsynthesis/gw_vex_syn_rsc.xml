@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Module name="gw_packer" Register="56" Alu="25" Lut="61" T_Register="1205(56)" T_Alu="352(25)" T_Lut="2241(61)" T_Bsram="12(0)">
- <SubModule name="cpu" Register="11" Alu="7" Lut="57" T_Register="1028(11)" T_Alu="278(7)" T_Lut="2078(57)" T_Bsram="12(0)">
-  <SubModule name="u_cpu" Register="943" Alu="245" Lut="1968" Bsram="2" T_Register="1017(943)" T_Alu="271(245)" T_Lut="2014(1968)" T_Bsram="4(2)">
-   <SubModule name="IBusCachedPlugin_cache" Register="74" Alu="26" Lut="46" Bsram="2" T_Register="74(74)" T_Alu="26(26)" T_Lut="46(46)" T_Bsram="2(2)"/>
+<Module name="gw_packer" Register="36" Alu="25" Lut="10" T_Register="1192(36)" T_Alu="352(25)" T_Lut="2181(10)" T_Bsram="12(0)">
+ <SubModule name="cpu" Register="11" Alu="7" Lut="57" T_Register="1028(11)" T_Alu="278(7)" T_Lut="2066(57)" T_Bsram="12(0)">
+  <SubModule name="u_cpu" Register="943" Alu="245" Lut="1957" Bsram="2" T_Register="1017(943)" T_Alu="271(245)" T_Lut="2002(1957)" T_Bsram="4(2)">
+   <SubModule name="IBusCachedPlugin_cache" Register="74" Alu="26" Lut="45" Bsram="2" T_Register="74(74)" T_Alu="26(26)" T_Lut="45(45)" T_Bsram="2(2)"/>
   </SubModule>
   <SubModule name="mem" Lut="7" Bsram="8" T_Lut="7(7)" T_Bsram="8(8)"/>
  </SubModule>
- <SubModule name="uart_tx_inst" Register="25" Alu="3" Lut="49" T_Register="25(25)" T_Alu="3(3)" T_Lut="49(49)"/>
+ <SubModule name="uart_tx_inst" Register="32" Alu="3" Lut="52" T_Register="32(32)" T_Alu="3(3)" T_Lut="52(52)"/>
  <SubModule name="timer" Register="96" Alu="46" Lut="53" T_Register="96(96)" T_Alu="46(46)" T_Lut="53(53)"/>
 </Module>

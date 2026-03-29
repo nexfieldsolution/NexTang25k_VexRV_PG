@@ -39,7 +39,7 @@ static uint8_t uart_busy(void) {
     return (*(volatile uint8_t*)(UART_BASE+REG_OFFESET(3))) != 0;
 }
 static void uart_putc(char c) {
-    while (uart_busy()) {}
+    // while (uart_busy()) {}
     *(volatile uint8_t*)(UART_BASE+REG_OFFESET(2)) = (uint8_t)c;
 }
 static void uart_puts(const char *s) {
@@ -64,15 +64,17 @@ static void delay(uint32_t n) {
 
 int main(void) {
     uint32_t i = 0;
-    // *(volatile uint8_t*)(UART_BASE+REG_OFFESET(2)) = 'A';
+
     for (;;) {
         GPIO_LED = 1;
         // uart_puts("Hello FPGA! #:");
         // uart_putu(i);
         // uart_puts("\r\n");
-        delay(5000000);
+           uart_putc('A');      
+    // *(volatile uint8_t*)(UART_BASE+REG_OFFESET(2)) = 'C';        
+       delay(5000000);
         GPIO_LED = 0;
-        delay(5000000);
+        // delay(1000000);
         i++;
     }
 }
