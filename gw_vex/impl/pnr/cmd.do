@@ -1,9 +1,9 @@
--d /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_micro/gw_vex/impl/gwsynthesis/gw_vex.vg
+-d /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/impl/gwsynthesis/gw_vex.vg
 -p GW5A-25A-MBGA121N-1
 -pn GW5A-LV25MG121NES
--cst /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_micro/gw_vex/src/gw_vex.cst
--cfg /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_micro/gw_vex/impl/pnr/device.cfg
--sdc /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_micro/gw_vex/src/gw_vex.sdc
+-cst /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/gw_vex.cst
+-cfg /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/impl/pnr/device.cfg
+-sdc /WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/gw_vex.sdc
 -bit
 -tr
 -ph

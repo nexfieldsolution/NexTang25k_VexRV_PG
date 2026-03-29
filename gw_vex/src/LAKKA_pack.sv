@@ -1,144 +1,135 @@
-module LAKKA_pack(
-  input clk,
-  input reset,
-  input debugReset,
-  output ndmreset,
+// LAKKA_pack.sv - VexRiscv_Lite (RV32IM, Wishbone) wrapper for Tang Primer 25K
+//
+// Memory map:
+//   0x0000_0000 - 0x0000_3FFF : BRAM 16KB (firmware)
+//   0x8000_0000+               : External peripherals (UART @ 0x10, Timer @ 0x00, GPIO @ 0x20)
 
-  input jtag_tms,
-  input jtag_tdi,
-  output jtag_tdo,
-  input jtag_tck,
-  
-  output [9:0] ext_adr,
-  output [7:0] ext_do,
-  input [7:0] ext_di,
-  output ext_oe
+module LAKKA_pack(
+    input  clk,
+    input  reset,
+    input  debugReset,
+    output ndmreset,
+
+    input  jtag_tms,
+    input  jtag_tdi,
+    output jtag_tdo,
+    input  jtag_tck,
+
+    output [9:0] ext_adr,
+    output [7:0] ext_do,
+    input  [7:0] ext_di,
+    output       ext_oe
 );
 
-reg [9:0] r_ext_adr;
+    assign ndmreset = 1'b0;
+    assign jtag_tdo = 1'b1;
 
-wire [11:0] mem_adr;
-wire [31:0] mem_di;
-reg [3:0] mem_wem;
-wire mem_we;
-wire [31:0] mem_do;
+    // Power-On Reset: 255 사이클 동안 리셋 유지
+    reg [7:0] por_cnt = 8'hFF;
+    wire por_rst = (por_cnt != 8'h00);
+    always @(posedge clk) begin
+        if (por_cnt != 8'h00) por_cnt <= por_cnt - 1;
+    end
 
+    wire sys_rst = reset | debugReset | por_rst;
 
-wire [31:0] iBus_resp;
-reg iBus_resp_valid;
-wire iBus_cmd_ready;
+    // iBus Wishbone
+    wire        ibus_cyc, ibus_stb;
+    wire [29:0] ibus_adr;
 
-wire iBus_cmd_valid;
-wire [31:0] iBus_cmd_payload_pc;
+    // dBus Wishbone
+    wire        dbus_cyc, dbus_stb, dbus_we;
+    wire [29:0] dbus_adr;
+    wire [31:0] dbus_dat_mosi;
+    wire [ 3:0] dbus_sel;
 
+    // Wishbone 30-bit word address -> 32-bit byte address
+    wire [31:0] ibus_addr = {ibus_adr, 2'b00};
+    wire [31:0] dbus_addr = {dbus_adr, 2'b00};
+    wire        ibus_valid = ibus_cyc & ibus_stb;
+    wire        dbus_valid = dbus_cyc & dbus_stb;
 
+    // Address decode: bit31=0 -> BRAM, bit31=1 -> peripheral
+    wire dbus_to_ram    = dbus_valid & ~dbus_addr[31];
+    wire dbus_to_periph = dbus_valid &  dbus_addr[31];
+    // iBus gets RAM only when dBus doesn't need it (dBus priority)
+    wire ibus_to_ram    = ibus_valid & ~dbus_to_ram;
 
-wire [31:0] dBus_resp;
-reg dBus_resp_valid;
+    // RAM address mux: dBus has priority
+    wire [11:0] mem_adr = dbus_to_ram ? dbus_addr[13:2] : ibus_addr[13:2];
+    wire [ 3:0] mem_wem = (dbus_to_ram & dbus_we) ? dbus_sel : 4'b0;
+    wire        mem_we  = dbus_to_ram & dbus_we;
+    wire [31:0] mem_do;
 
-wire dBus_cmd_valid;
-wire dBus_cmd_payload_wr;
-wire [31:0] dBus_cmd_payload_address;
-wire [31:0] dBus_cmd_payload_data;
-wire [1:0] dBus_cmd_payload_size;
+    // Peripheral bus
+    assign ext_oe  = dbus_to_periph & dbus_we;
+    assign ext_adr = dbus_addr[9:0];
+    assign ext_do  = dbus_dat_mosi[7:0];
 
-wire dBus_acc_ext = dBus_cmd_payload_address[31] && dBus_cmd_valid;
-wire dBus_acc_ram = (!dBus_cmd_payload_address[31]) && dBus_cmd_valid;
-wire iBus_acc_ram = iBus_cmd_valid && !dBus_acc_ram;
+    // ACK: 1-cycle pulse per transaction
+    reg ibus_ack_r;
+    reg dbus_ack_r;
+    reg last_dbus_to_periph;
 
-reg last_dBus_acc_ext;
-
-assign iBus_cmd_ready = !dBus_acc_ram;
-
-assign mem_di = dBus_cmd_payload_data;
-assign mem_we = dBus_cmd_payload_wr && dBus_acc_ram;
-assign mem_adr = dBus_acc_ram?dBus_cmd_payload_address[13:2]:iBus_cmd_payload_pc[13:2];
-
-always @(*) begin
-    case(dBus_cmd_payload_size)
-        2'b00 : begin
-        mem_wem <= 4'b0001 <<< dBus_cmd_payload_address[1 : 0];
-        end
-        2'b01 : begin
-        mem_wem <= 4'b0011 <<< dBus_cmd_payload_address[1 : 0];
-        end
-        default : begin
-        mem_wem <= 4'b1111 <<< dBus_cmd_payload_address[1 : 0];
-        end
-    endcase
-end
-
-assign ext_do = dBus_cmd_payload_data[7:0];
-assign ext_oe = dBus_acc_ext && dBus_cmd_payload_wr;
-assign ext_adr = dBus_acc_ext?dBus_cmd_payload_address[9:0]:r_ext_adr;
-
-assign dBus_resp = last_dBus_acc_ext?{ext_di, ext_di, ext_di, ext_di}:mem_do;
-assign iBus_resp = mem_do;
-
-always @(posedge clk or posedge reset) begin
-    if(reset) begin
-        iBus_resp_valid <= 0;
-
-        dBus_resp_valid <= 0;
-
-        last_dBus_acc_ext <= 0;
-    end else begin
-        r_ext_adr <= ext_adr;
-
-        dBus_resp_valid <= (dBus_acc_ext || dBus_acc_ram)&&!dBus_cmd_payload_wr;
-        iBus_resp_valid <= iBus_acc_ram;
-
-        last_dBus_acc_ext <= dBus_acc_ext;
-
-        if(dBus_acc_ext)begin
-            r_ext_adr <= dBus_cmd_payload_address[9:0];
+    always @(posedge clk) begin
+        if (sys_rst) begin
+            ibus_ack_r          <= 1'b0;
+            dbus_ack_r          <= 1'b0;
+            last_dbus_to_periph <= 1'b0;
+        end else begin
+            ibus_ack_r          <= ibus_to_ram    & ~ibus_ack_r;
+            dbus_ack_r          <= (dbus_to_ram | dbus_to_periph) & ~dbus_ack_r;
+            last_dbus_to_periph <= dbus_to_periph;
         end
     end
-end
 
-VexRiscv cpu (
-    .clk(clk),
-    .reset(reset),
-    .debugReset(debugReset),
-    .ndmreset(ndmreset),
-    .jtag_tms(jtag_tms),
-    .jtag_tdi(jtag_tdi),
-    .jtag_tdo(jtag_tdo),
-    .jtag_tck(jtag_tck),
+    // dBus read data mux
+    wire [31:0] dbus_dat_miso = last_dbus_to_periph
+        ? {ext_di, ext_di, ext_di, ext_di}
+        : mem_do;
 
-    .iBus_cmd_valid(iBus_cmd_valid),
-    .iBus_cmd_ready(iBus_cmd_ready),
-    .iBus_cmd_payload_pc(iBus_cmd_payload_pc),
-    .iBus_rsp_valid(iBus_resp_valid),
-    .iBus_rsp_payload_error(1'b0),
-    .iBus_rsp_payload_inst(iBus_resp),
+    VexRiscv u_cpu (
+        .clk                    (clk),
+        .reset                  (sys_rst),
+        .externalResetVector    (32'h0000_0000),
+        .timerInterrupt         (1'b0),
+        .softwareInterrupt      (1'b0),
+        .externalInterruptArray (32'b0),
 
-    .dBus_cmd_valid(dBus_cmd_valid),
-    .dBus_cmd_ready(1'b1),
-    .dBus_cmd_payload_wr(dBus_cmd_payload_wr),
-    .dBus_cmd_payload_address(dBus_cmd_payload_address),
-    .dBus_cmd_payload_data(dBus_cmd_payload_data),
-    .dBus_cmd_payload_size(dBus_cmd_payload_size),
-    .dBus_rsp_ready(dBus_resp_valid),
-    .dBus_rsp_error(1'b0),
-    .dBus_rsp_data(dBus_resp),
+        .iBusWishbone_CYC       (ibus_cyc),
+        .iBusWishbone_STB       (ibus_stb),
+        .iBusWishbone_ACK       (ibus_ack_r),
+        .iBusWishbone_WE        (),
+        .iBusWishbone_ADR       (ibus_adr),
+        .iBusWishbone_DAT_MISO  (mem_do),
+        .iBusWishbone_DAT_MOSI  (),
+        .iBusWishbone_SEL       (),
+        .iBusWishbone_ERR       (1'b0),
+        .iBusWishbone_CTI       (),
+        .iBusWishbone_BTE       (),
 
-    .timerInterrupt(1'b0),
-    .externalInterrupt(1'b0),
-    .softwareInterrupt(1'b0),
+        .dBusWishbone_CYC       (dbus_cyc),
+        .dBusWishbone_STB       (dbus_stb),
+        .dBusWishbone_ACK       (dbus_ack_r),
+        .dBusWishbone_WE        (dbus_we),
+        .dBusWishbone_ADR       (dbus_adr),
+        .dBusWishbone_DAT_MISO  (dbus_dat_miso),
+        .dBusWishbone_DAT_MOSI  (dbus_dat_mosi),
+        .dBusWishbone_SEL       (dbus_sel),
+        .dBusWishbone_ERR       (1'b0),
+        .dBusWishbone_CTI       (),
+        .dBusWishbone_BTE       ()
+    );
 
-    .stoptime()
-);
-
-RAM_4kx32 mem(
-    .Q(mem_do),
-    .ADR(mem_adr),
-    .D(mem_di),
-    .WEM(mem_wem),
-    .WE(mem_we),
-    .OE(1'b1),
-    .ME(~reset),
-    .CLK(clk)
-);
+    RAM_4kx32 mem (
+        .Q  (mem_do),
+        .ADR(mem_adr),
+        .D  (dbus_dat_mosi),
+        .WEM(mem_wem),
+        .WE (mem_we),
+        .OE (1'b1),
+        .ME (~sys_rst),
+        .CLK(clk)
+    );
 
 endmodule

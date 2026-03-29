@@ -1,24 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Module name="gw_packer" Register="1" Lut="11" T_Register="2074(1)" T_Alu="305(0)" T_Lut="2374(11)" T_Bsram="8(0)">
- <SubModule name="cpu" Register="13" Lut="87" T_Register="1922(13)" T_Alu="229(0)" T_Lut="2280(87)" T_Bsram="8(0)">
-  <SubModule name="cpu" Register="1365" Alu="229" Lut="1818" T_Register="1909(1365)" T_Alu="229(229)" T_Lut="2186(1818)">
-   <SubModule name="IBusSimplePlugin_rspJoin_rspBuffer_c" T_Register="33(0)" T_Lut="22(0)">
-    <SubModule name="fifo" Register="33" Lut="22" T_Register="33(33)" T_Lut="22(22)"/>
-   </SubModule>
-   <SubModule name="reset_buffercc" Register="2" T_Register="2(2)"/>
-   <SubModule name="debugModule_1" Register="197" Lut="222" T_Register="197(197)" T_Lut="222(222)"/>
-   <SubModule name="debugTransportModuleJtagTap_1" Register="197" Lut="119" T_Register="312(197)" T_Lut="124(119)">
-    <SubModule name="logic_jtagLogic_dmiCmd_ccToggle" Register="42" Lut="3" T_Register="44(42)" T_Lut="3(3)">
-     <SubModule name="inputArea_target_buffercc" Register="2" T_Register="2(2)"/>
-    </SubModule>
-    <SubModule name="logic_systemLogic_bus_rsp_ccToggle" Register="67" Lut="2" T_Register="71(67)" T_Lut="2(2)">
-     <SubModule name="bufferCC_4" Register="2" T_Register="2(2)"/>
-     <SubModule name="inputArea_target_buffercc" Register="2" T_Register="2(2)"/>
-    </SubModule>
-   </SubModule>
+<Module name="gw_packer" Register="66" Alu="25" Lut="74" T_Register="1221(66)" T_Alu="352(25)" T_Lut="2255(74)" T_Bsram="12(0)">
+ <SubModule name="cpu" Register="11" Alu="7" Lut="57" T_Register="1028(11)" T_Alu="278(7)" T_Lut="2076(57)" T_Bsram="12(0)">
+  <SubModule name="u_cpu" Register="943" Alu="245" Lut="1966" Bsram="2" T_Register="1017(943)" T_Alu="271(245)" T_Lut="2012(1966)" T_Bsram="4(2)">
+   <SubModule name="IBusCachedPlugin_cache" Register="74" Alu="26" Lut="46" Bsram="2" T_Register="74(74)" T_Alu="26(26)" T_Lut="46(46)" T_Bsram="2(2)"/>
   </SubModule>
   <SubModule name="mem" Lut="7" Bsram="8" T_Lut="7(7)" T_Bsram="8(8)"/>
  </SubModule>
- <SubModule name="uart_tx" Register="55" Alu="30" Lut="30" T_Register="55(55)" T_Alu="30(30)" T_Lut="30(30)"/>
+ <SubModule name="uart_tx_inst" Register="31" Alu="3" Lut="52" T_Register="31(31)" T_Alu="3(3)" T_Lut="52(52)"/>
  <SubModule name="timer" Register="96" Alu="46" Lut="53" T_Register="96(96)" T_Alu="46(46)" T_Lut="53(53)"/>
 </Module>

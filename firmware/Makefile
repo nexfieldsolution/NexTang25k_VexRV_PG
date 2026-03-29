@@ -1,7 +1,7 @@
 CC      = riscv64-unknown-elf-gcc
 OBJCOPY = riscv64-unknown-elf-objcopy
-ARCH    = -march=rv32ec -mabi=ilp32e
-CFLAGS  = $(ARCH) -Os
+ARCH    = -march=rv32im -mabi=ilp32
+CFLAGS  = $(ARCH) -O0
 LDFLAGS = $(ARCH) -T memory.ld -nostartfiles -nodefaultlibs
 LIBGCC  = $(shell $(CC) $(ARCH) -print-libgcc-file-name)
 
