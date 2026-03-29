@@ -10,6 +10,7 @@ module gw_packer(
     input jtag_tck,
 
     output tx_p,
+    input  rx_p,
     output led_ready,
     output led_done
 );
@@ -24,6 +25,7 @@ wire [9:0] ext_adr;
 wire [7:0] ext_do;
 reg [7:0] ext_di;
 wire ext_oe;
+wire ext_rd;
 
 /* GPIO @ 0x80000000 - bit0 = led_done */
 reg gpio_led;
@@ -84,23 +86,23 @@ reg        uart_state; // 0=SEND, 1=WAIT
 // end
 
 /* 펌웨어(main.c)에서 글자를 보낼 때 한 번만 전송을 시작하는 로직 */
-always@(posedge clk or posedge sys_rst) begin
-    if(sys_rst) begin
-        uart_data_reg  <= 8'd0;
-        uart_valid_reg <= 1'b0;
-    end else begin
-        // UART 전송 모듈이 문자를 가져가면 valid를 내림
-        if(uart_valid_reg && uart_ready)
-            uart_valid_reg <= 1'b0;
-            
-        // main.c에서 글자가 들어오고 & 현재 전송중이 아닐 때만 값을 덮어씀
-        // (VexRiscv 버스 특성상 중복으로 문자가 써지는 버그 방지용)
-        if(ext_oe && ext_adr == 10'h108 && uart_valid_reg == 1'b0) begin
-            uart_data_reg  <= ext_do;
-            uart_valid_reg <= 1'b1;
-        end
-    end
-end
+// always@(posedge clk or posedge sys_rst) begin
+//     if(sys_rst) begin
+//         uart_data_reg  <= 8'd0;
+//         uart_valid_reg <= 1'b0;
+//     end else begin
+//         // UART 전송 모듈이 문자를 가져가면 valid를 내림
+//         if(uart_valid_reg && uart_ready)
+//             uart_valid_reg <= 1'b0;
+//             
+//         // main.c에서 글자가 들어오고 & 현재 전송중이 아닐 때만 값을 덮어씀
+//         // (VexRiscv 버스 특성상 중복으로 문자가 써지는 버그 방지용)
+//         if(ext_oe && ext_adr == 10'h108 && uart_valid_reg == 1'b0) begin
+//             uart_data_reg  <= ext_do;
+//             uart_valid_reg <= 1'b1;
+//         end
+//     end
+// end
 
 
 
@@ -121,8 +123,11 @@ always@(*)begin
     if(ext_adr >= 10'h200 && ext_adr <= 10'h21C)begin
         ext_di <= timer_dout;
     end
-    if(ext_adr >= 10'h100 && ext_adr <= 10'h10C)begin
-        ext_di <= {7'b0, uart_valid_reg | ~uart_ready};  // 1=busy, 0=ready
+    if(ext_adr == 10'h10C)begin
+        ext_di <= {7'b0, uart_tx_dout};  // [0x10C] TX busy status
+    end
+    if(ext_adr >= 10'h110 && ext_adr <= 10'h114)begin
+        ext_di <= uart_rx_dout;         // [0x110] RX data or [0x114] RX status
     end
 end
 
@@ -140,36 +145,57 @@ LAKKA_pack cpu(
     .ext_adr(ext_adr),
     .ext_do(ext_do),
     .ext_di(ext_di),
-    .ext_oe(ext_oe)
+    .ext_oe(ext_oe),
+    .ext_rd(ext_rd)
 );
 
-/* uart_tx_simp_bus: preserved for future use, not active */
-// wire [1:0] uart_tx_adr  = 2'b00;
-// wire [7:0] uart_tx_din  = 8'h00;
-// wire       uart_tx_wr_en = 1'b0;
-// wire [0:0] uart_tx_dout;
-// wire       tx_p_unused;
-// uart_tx_simp_bus uart_tx_simp(
-//     .clk(clk),
-//     .rst(sys_rst),
-//     .adr(uart_tx_adr),
-//     .din(uart_tx_din),
-//     .wr_en(uart_tx_wr_en),
-//     .tx_busy(uart_tx_dout),
-//     .tx_p(tx_p_unused)
+/* uart_tx_simp_bus: active with baudrate support */
+wire [1:0] uart_tx_adr   = ext_adr[3:2];
+wire [7:0] uart_tx_din   = ext_do;
+wire       uart_tx_wr_en = ext_oe && (ext_adr >= 10'h100 && ext_adr <= 10'h108);
+wire       uart_tx_dout;
+
+uart_tx_simp_bus uart_tx_simp(
+    .clk(clk),
+    .rst(sys_rst),
+    .adr(uart_tx_adr),
+    .din(uart_tx_din),
+    .wr_en(uart_tx_wr_en),
+    .tx_busy(uart_tx_dout),
+    .tx_p(tx_p)
+);
+
+/* uart_rx_simp_bus: active with baudrate support */
+wire [7:0] uart_rx_dout;
+wire       uart_rx_ready_unused; // Module now outputs everything through dout based on adr
+
+// If address is 0x110+, map 0x110->2'b10 (data), 0x114->2'b11 (status)
+// Otherwise use ext_adr[3:2] for baud rate config (same as TX)
+wire [1:0] uart_rx_adr = (ext_adr >= 10'h110) ? {1'b1, ext_adr[2]} : ext_adr[3:2];
+
+uart_rx_simp_bus uart_rx_simp(
+    .clk(clk),
+    .rst(sys_rst),
+    .adr(uart_rx_adr), 
+    .din(uart_tx_din),
+    .wr_en(uart_tx_wr_en),
+    .rd_en(ext_rd), // <--- New port for explicit read clear
+    .dout(uart_rx_dout),
+    .rx_ready(), 
+    .rx_p(rx_p)
+);
+
+// uart_tx #(
+//     .CLK_FRE(50),
+//     .BAUD_RATE(115200)
+// ) uart_tx_inst (
+//     .clk           (clk),
+//     .rst_n         (~sys_rst),
+//     .tx_data       (uart_data_reg),
+//     .tx_data_valid (uart_valid_reg),
+//     .tx_data_ready (uart_ready),
+//     .tx_pin        (tx_p)
 // );
-
-uart_tx #(
-    .CLK_FRE(50),
-    .BAUD_RATE(115200)
-) uart_tx_inst (
-    .clk           (clk),
-    .rst_n         (~sys_rst),
-    .tx_data       (uart_data_reg),
-    .tx_data_valid (uart_valid_reg),
-    .tx_data_ready (uart_ready),
-    .tx_pin        (tx_p)
-);
 
 
 timer_simp_bus timer(

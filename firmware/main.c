@@ -38,6 +38,14 @@ static inline void uart_set_div(uint16_t d) {
 static uint8_t uart_busy(void) {
     return (*(volatile uint8_t*)(UART_BASE+REG_OFFESET(3))) != 0;
 }
+static uint8_t uart_rx_ready(void) {
+    return (*(volatile uint8_t*)(UART_BASE+REG_OFFESET(5))) != 0;
+}
+static char uart_getc(void) {
+    while (!uart_rx_ready()) {}
+    char c = *(volatile uint8_t*)(UART_BASE+REG_OFFESET(4));
+    return c;
+}
 static void uart_putc(char c) {
     while (uart_busy()) {}
     *(volatile uint8_t*)(UART_BASE+REG_OFFESET(2)) = (uint8_t)c;
@@ -65,21 +73,20 @@ static void delay(uint32_t n) {
 int main(void) {
     uint32_t i = 0;
 
-    // 링커에 의해 삭제되지 않도록 정적 문자열 강제 선언
-    // static const char test_str[] = "ABCDE";
+    // UART 보레이트 설정 (50MHz / 115200 = 434 => 0x01B1)
+    uart_set_div(0x01B1);
 
+    uart_puts("UART echo test, Enter characters on terminal...\r\n");
     for (;;) {
         GPIO_LED = 1;
 
-        // [포인터 교차 검증 스테이지]
-        // 검증된 test_str 주소를 uart_puts 에 넘겨서 출력 시도
-        // uart_puts(test_str);
-        uart_puts("Hello, FPGA from Antigravity!\r\n");
+        // 한 글자를 입력받을 때까지 대기
+        char c = uart_getc();
+        
+        // 입력받은 글자를 다시 출력 (에코)
+        uart_putc(c);
 
-
-        delay(5000000);
         GPIO_LED = 0;
- 
         i++;
     }
 }

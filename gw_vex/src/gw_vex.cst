@@ -9,6 +9,8 @@
 
 IO_LOC "tx_p" C3;
 IO_PORT "tx_p" PULL_MODE=UP DRIVE=4 BANK_VCCIO=3.3;
+IO_LOC "rx_p" B3;
+IO_PORT "rx_p" PULL_MODE=UP BANK_VCCIO=3.3;
 IO_LOC "jtag_tdo" H7;
 IO_PORT "jtag_tdo" PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
 IO_LOC "jtag_tck" G5;
