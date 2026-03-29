@@ -21,7 +21,6 @@ WARN  (EX1998) : Net 'IBusCachedPlugin_mmuBus_rsp_bypassTranslation' does not ha
 WARN  (EX1998) : Net 'CsrPlugin_mtvec_mode[1]' does not have a driver("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/VexRiscv_Lite.v":785)
 Compiling module 'RAM_4kx32'("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/ram_module.v":1)
 Extracting RAM for identifier 'core_mem'("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/ram_module.v":16)
-Compiling module 'uart_tx_simp_bus'("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/uart_tx_simp_bus.v":1)
 Compiling module 'uart_tx'("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/uart_tx.v":1)
 Compiling module 'timer_simp_bus'("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/timer_simp_bus.v":1)
 NOTE  (EX0101) : Current top module is "gw_packer"
@@ -44,7 +43,6 @@ Running technical mapping ...
 [75%] Tech-Mapping Phase 2 completed
 [80%] Tech-Mapping Phase 3 completed
 [90%] Tech-Mapping Phase 4 completed
-WARN  (NL0002) : The module "uart_tx_simp_bus" instantiated to "uart_tx_simp" is swept in optimizing("/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/src/gw_packer.v":146)
 [95%] Generate netlist file "/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/impl/gwsynthesis/gw_vex.vg" completed
 [100%] Generate report file "/WORK/FPGA/Training/TangPrimer-25K/TangPrimer-25K-example/LicheeTang25k_VexRV_iite/gw_vex/impl/gwsynthesis/gw_vex_syn.rpt.html" completed
 GowinSynthesis finish

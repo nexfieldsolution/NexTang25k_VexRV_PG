@@ -64,8 +64,7 @@ static void delay(uint32_t n) {
 
 int main(void) {
     uint32_t i = 0;
-    /* 50MHz / 115200 = 434 */
-   // uart_set_div(434);
+    // *(volatile uint8_t*)(UART_BASE+REG_OFFESET(2)) = 'A';
     for (;;) {
         GPIO_LED = 1;
         // uart_puts("Hello FPGA! #:");
