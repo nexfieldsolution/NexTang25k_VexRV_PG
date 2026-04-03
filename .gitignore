@@ -1,3 +1,8 @@
+# Build output directories
+build/
+firmware/*.o
+firmware/*.d
+
 # FPGA build artifacts
 **/impl/
 **/gwsynthesis/

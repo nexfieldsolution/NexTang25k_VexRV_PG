@@ -60,13 +60,14 @@ assign led_ready = ~blink_cnt[25]; // active-LOW
 reg clk_25;
 always @(posedge clk) clk_25 <= ~clk_25;
 
-// 133MHz for SDRAM via PLL
-wire clk_133M, sdram_clk_p, aux_clk;
+// 50MHz @ 90° phase for SDRAM clock (PLL clkout1, ODIV=16)
+// clk_133M / aux_clk removed — litedram runs at 50MHz (same as sys clk)
+wire sdram_clk_p;
 
 PLL100 sdram_pll(
-    .clkout0(clk_133M),
-    .clkout1(sdram_clk_p),
-    .clkout2(aux_clk),
+    .clkout0(),           // unused
+    .clkout1(sdram_clk_p), // 50MHz @ 90° phase
+    .clkout2(),           // unused
     .clkin(clk)
 );
 
@@ -78,7 +79,7 @@ IODELAY sdram_clk_dly(
     .VALUE(1'b0),
     .DLYSTEP(8'b0)
 );
-defparam sdram_clk_dly.C_STATIC_DLY = 64;
+defparam sdram_clk_dly.C_STATIC_DLY = 0;   // was 64; phase now set by PLL
 defparam sdram_clk_dly.DYN_DLY_EN   = "FALSE";
 defparam sdram_clk_dly.ADAPT_EN     = "FALSE";
 
@@ -123,182 +124,57 @@ assign timer_din   = ext_do;
 assign timer_wr_en = ext_oe && (ext_adr >= 10'h200 && ext_adr <= 10'h21C);
 
 
-/* ===== SDRAM SINGLE-WORD BRIDGE @ 0x320-0x344 =====
- *
- * Register map (byte address, 4-byte stride):
- *   0x320: status (read)   {6'b0, busy, init_fin}
- *   0x324: adr[7:0]        (write)
- *   0x328: adr[15:8]       (write)
- *   0x32C: adr[23:16]      (write)
- *   0x330: adr[24]         (write)
- *   0x334: wr_data[7:0]    (write)
- *   0x338: wr_data[15:8]   (write)
- *   0x33C: cmd             (write: 0=write, 1=read — triggers single-word op)
- *   0x340: rd_data[7:0]    (read)
- *   0x344: rd_data[15:8]   (read)
- *
- * Hardware SM (133MHz) handles all SDRAM burst sequencing.
- * Firmware just: set addr + data, write CMD, poll busy, read result.
+/* ===== SDRAM init_done readable @ 0x80000320 bit0 =====
+ * Firmware can poll this to wait for litedram init completion.
+ * (MMIO write bridge removed — use 0x40000000 direct access instead)
  */
+wire litedram_init_done;
 
-// CPU-side staging registers (50MHz)
-reg [24:0] sdram_cmd_adr_r;
-reg [15:0] sdram_wr_data_r;
-reg        sdram_wr_rd_r;
-reg        cpu_req;        // set on CMD write, cleared on ack
-reg [15:0] sdram_rd_latch; // captured read result
+/* ===== wb32to16 adapter: VexRiscv 32-bit → litedram 16-bit ===== */
+wire        cpu_sdram_cyc, cpu_sdram_stb, cpu_sdram_we;
+wire [22:0] cpu_sdram_adr;
+wire [31:0] cpu_sdram_dat_w;
+wire  [3:0] cpu_sdram_sel;
+wire        cpu_sdram_ack;
+wire [31:0] cpu_sdram_dat_r;
 
-// SDRAM controller raw signals
-wire        sdram_init_fin_wire;
-wire        sdram_rd_av_wire;
-wire [15:0] sdram_rd_data_wire;
+// litedram CSR WB port (0xC0000000)
+wire        cpu_csr_cyc, cpu_csr_stb, cpu_csr_we;
+wire [11:0] cpu_csr_adr;
+wire [31:0] cpu_csr_dat_w;
+wire  [3:0] cpu_csr_sel;
+wire        cpu_csr_ack;
+wire [31:0] cpu_csr_dat_r;
 
-// SM → SDRAM_CTRL control signals (133MHz)
-reg cpu_sdram_wr_en, cpu_sdram_cmd_en, cpu_sdram_rd_en;
-reg [15:0] sdram_rd_data_cap_r; // read data captured in 133MHz domain
+wire        wb_cyc_r, wb_stb_r, wb_we_r;
+wire [23:0] wb_adr_r;
+wire [15:0] wb_dat_w_r;
+wire  [1:0] wb_sel_r;
+wire        wb_ack;
+wire [15:0] wb_dat_r;
 
-// SM ack (133MHz) → synced to 50MHz for CPU handshake
-reg        sm_ack_133;
-reg [1:0]  ack_sync_r;
-wire       cpu_ack_sync = ack_sync_r[1];
-
-// init_fin synced to 50MHz
-reg [1:0]  init_fin_sync_r;
-wire       init_fin_cpu = init_fin_sync_r[1];
-
-// CPU-side (50MHz): register writes + handshake
-always@(posedge clk or posedge sys_rst) begin
-    if(sys_rst) begin
-        sdram_cmd_adr_r <= 25'd0;
-        sdram_wr_data_r <= 16'd0;
-        sdram_wr_rd_r   <= 1'b0;
-        cpu_req         <= 1'b0;
-        sdram_rd_latch  <= 16'd0;
-        ack_sync_r      <= 2'b0;
-        init_fin_sync_r <= 2'b0;
-    end else begin
-        ack_sync_r      <= {ack_sync_r[0],      sm_ack_133};
-        init_fin_sync_r <= {init_fin_sync_r[0], sdram_init_fin_wire};
-
-        // On ack: clear req, latch read result
-        if(cpu_ack_sync) begin
-            cpu_req        <= 1'b0;
-            sdram_rd_latch <= sdram_rd_data_cap_r;
-        end
-
-        if(ext_oe) begin
-            case(ext_adr)
-                10'h324: sdram_cmd_adr_r[7:0]   <= ext_do;
-                10'h328: sdram_cmd_adr_r[15:8]  <= ext_do;
-                10'h32C: sdram_cmd_adr_r[23:16] <= ext_do;
-                10'h330: sdram_cmd_adr_r[24]    <= ext_do[0];
-                10'h334: sdram_wr_data_r[7:0]   <= ext_do;
-                10'h338: sdram_wr_data_r[15:8]  <= ext_do;
-                10'h33C: if(!cpu_req) begin   // trigger only when not busy
-                    sdram_wr_rd_r <= ext_do[0]; // 0=write, 1=read
-                    cpu_req       <= 1'b1;
-                end
-                default: ;
-            endcase
-        end
-    end
-end
-
-// ===== 133MHz State Machine =====
-// Handles all SDRAM burst sequencing for single-word access.
-localparam SM_IDLE     = 3'd0;
-localparam SM_WR_DATA  = 3'd1; // push 1 word to write FIFO
-localparam SM_WR_CMD   = 3'd2; // issue write command (len=1)
-localparam SM_RD_CMD   = 3'd3; // issue read command (len=1)
-localparam SM_RD_WAIT  = 3'd4; // wait for rd_av
-localparam SM_RD_LATCH = 3'd5; // consume read data
-localparam SM_DONE     = 3'd6; // assert ack until CPU clears req
-
-reg [2:0]  sm_state;
-reg [1:0]  req_sync_r;
-reg        req_prev;
-// Params latched from CPU domain when req rises
-reg [24:0] sm_adr;
-reg [15:0] sm_wr_data;
-reg        sm_wr_rd;
-
-wire req_rise = req_sync_r[1] && !req_prev;
-
-always@(posedge clk_133M or posedge sys_rst) begin
-    if(sys_rst) begin
-        sm_state         <= SM_IDLE;
-        req_sync_r       <= 2'b0;
-        req_prev         <= 1'b0;
-        sm_adr           <= 25'd0;
-        sm_wr_data       <= 16'd0;
-        sm_wr_rd         <= 1'b0;
-        cpu_sdram_wr_en  <= 1'b0;
-        cpu_sdram_cmd_en <= 1'b0;
-        cpu_sdram_rd_en  <= 1'b0;
-        sdram_rd_data_cap_r <= 16'd0;
-        sm_ack_133       <= 1'b0;
-    end else begin
-        req_sync_r <= {req_sync_r[0], cpu_req};
-        req_prev   <= req_sync_r[1];
-
-        // Default: single-cycle pulses
-        cpu_sdram_wr_en  <= 1'b0;
-        cpu_sdram_cmd_en <= 1'b0;
-        cpu_sdram_rd_en  <= 1'b0;
-
-        case(sm_state)
-            SM_IDLE: begin
-                sm_ack_133 <= 1'b0;
-                if(req_rise) begin
-                    // Latch CPU params (stable because CPU set them before req)
-                    sm_adr     <= sdram_cmd_adr_r;
-                    sm_wr_data <= sdram_wr_data_r;
-                    sm_wr_rd   <= sdram_wr_rd_r;
-                    if(!sdram_wr_rd_r)
-                        sm_state <= SM_WR_DATA;
-                    else
-                        sm_state <= SM_RD_CMD;
-                end
-            end
-
-            SM_WR_DATA: begin
-                cpu_sdram_wr_en <= 1'b1; // push word to write FIFO
-                sm_state        <= SM_WR_CMD;
-            end
-
-            SM_WR_CMD: begin
-                cpu_sdram_cmd_en <= 1'b1; // issue write cmd, len=1
-                sm_state         <= SM_DONE;
-            end
-
-            SM_RD_CMD: begin
-                cpu_sdram_cmd_en <= 1'b1; // issue read cmd, len=1
-                sm_state         <= SM_RD_WAIT;
-            end
-
-            SM_RD_WAIT: begin
-                if(sdram_rd_av_wire)
-                    sm_state <= SM_RD_LATCH;
-            end
-
-            SM_RD_LATCH: begin
-                cpu_sdram_rd_en     <= 1'b1;        // consume from FIFO
-                sdram_rd_data_cap_r <= sdram_rd_data_wire;
-                sm_state            <= SM_DONE;
-            end
-
-            SM_DONE: begin
-                sm_ack_133 <= 1'b1; // hold ack while req is still high
-                if(!req_sync_r[1]) begin
-                    sm_ack_133 <= 1'b0;
-                    sm_state   <= SM_IDLE;
-                end
-            end
-
-            default: sm_state <= SM_IDLE;
-        endcase
-    end
-end
+wb32to16 u_wb32to16 (
+    .clk      (clk),
+    .rst      (sys_rst),
+    // 32-bit master (from LAKKA_pack)
+    .m_cyc    (cpu_sdram_cyc),
+    .m_stb    (cpu_sdram_stb),
+    .m_we     (cpu_sdram_we),
+    .m_adr    (cpu_sdram_adr),
+    .m_dat_w  (cpu_sdram_dat_w),
+    .m_sel    (cpu_sdram_sel),
+    .m_ack    (cpu_sdram_ack),
+    .m_dat_r  (cpu_sdram_dat_r),
+    // 16-bit slave (to litedram)
+    .s_cyc    (wb_cyc_r),
+    .s_stb    (wb_stb_r),
+    .s_we     (wb_we_r),
+    .s_adr    (wb_adr_r),
+    .s_dat_w  (wb_dat_w_r),
+    .s_sel    (wb_sel_r),
+    .s_ack    (wb_ack),
+    .s_dat_r  (wb_dat_r)
+);
 
 
 /* ===== ext_di MUX ===== */
@@ -312,13 +188,9 @@ always@(*)begin
         ext_di <= uart_rx_dout;
     if(ext_adr >= 10'h300 && ext_adr <= 10'h30C)
         ext_di <= {5'b0, vga_mode};
-    // SDRAM bridge
+    // litedram init_done (bit0): firmware polls to wait for SDRAM ready
     if(ext_adr == 10'h320)
-        ext_di <= {6'b0, cpu_req, init_fin_cpu}; // bit1=busy, bit0=init_fin
-    if(ext_adr == 10'h340)
-        ext_di <= sdram_rd_latch[7:0];
-    if(ext_adr == 10'h344)
-        ext_di <= sdram_rd_latch[15:8];
+        ext_di <= {7'b0, litedram_init_done};
 end
 
 // JTAG tied off (pins used by VGA PMOD)
@@ -337,7 +209,27 @@ LAKKA_pack cpu(
     .ext_do(ext_do),
     .ext_di(ext_di),
     .ext_oe(ext_oe),
-    .ext_rd(ext_rd)
+    .ext_rd(ext_rd),
+
+    // SDRAM direct Wishbone (0x40000000)
+    .sdram_cyc   (cpu_sdram_cyc),
+    .sdram_stb   (cpu_sdram_stb),
+    .sdram_we    (cpu_sdram_we),
+    .sdram_adr   (cpu_sdram_adr),
+    .sdram_dat_w (cpu_sdram_dat_w),
+    .sdram_sel   (cpu_sdram_sel),
+    .sdram_ack   (cpu_sdram_ack),
+    .sdram_dat_r (cpu_sdram_dat_r),
+
+    // litedram CSR Wishbone (0xC0000000)
+    .csr_cyc     (cpu_csr_cyc),
+    .csr_stb     (cpu_csr_stb),
+    .csr_we      (cpu_csr_we),
+    .csr_adr     (cpu_csr_adr),
+    .csr_dat_w   (cpu_csr_dat_w),
+    .csr_sel     (cpu_csr_sel),
+    .csr_ack     (cpu_csr_ack),
+    .csr_dat_r   (cpu_csr_dat_r)
 );
 
 /* uart_tx_simp_bus: TX @ 0x80000100-0x108 */
@@ -423,39 +315,53 @@ assign vga_g = vga_de ? tp_g[7:4] : 4'b0;
 assign vga_b = vga_de ? tp_b[7:4] : 4'b0;
 
 
-/* ===== SDRAM CONTROLLER ===== */
+/* ===== LITEDRAM SDRAM CONTROLLER ===== */
+litedram_sdram litedram(
+    .clk                        (clk),
+    .rst                        (sys_rst),
 
-SDRAM_CTRL SDRAM(
-    .clk(clk_133M),
-    .aux_clk(aux_clk),
-    .rst_n(~sys_rst),
+    // Status
+    .init_done                  (litedram_init_done),
+    .init_error                 (),
 
-    .cmd_en(cpu_sdram_cmd_en),
-    .cmd_wr_rd(sm_wr_rd),
-    .cmd_av(),
-    .cmd_len(10'd1),        // always single-word burst
-    .cmd_adr(sm_adr),
+    // SDRAM pins
+    .sdram_a                    (sdram_adr),
+    .sdram_ba                   (sdram_ba),
+    .sdram_cas_n                (sdram_cas),
+    .sdram_cke                  (),          // not on sipeed SDRAM PMOD
+    .sdram_cs_n                 (sdram_cs),
+    .sdram_dm                   (sdram_dqm),
+    .sdram_dq                   (sdram_dq),
+    .sdram_ras_n                (sdram_ras),
+    .sdram_we_n                 (sdram_we),
 
-    .wr_remain_space(),
-    .wr_en(cpu_sdram_wr_en),
-    .wr_data(sm_wr_data),
-    .wr_mask(2'b00),
+    // User Wishbone port (from wb32to16 adapter ← VexRiscv 0x40000000)
+    .user_port_wishbone_0_cyc   (wb_cyc_r),
+    .user_port_wishbone_0_stb   (wb_stb_r),
+    .user_port_wishbone_0_we    (wb_we_r),
+    .user_port_wishbone_0_adr   (wb_adr_r),
+    .user_port_wishbone_0_dat_w (wb_dat_w_r),
+    .user_port_wishbone_0_sel   (wb_sel_r),
+    .user_port_wishbone_0_ack   (wb_ack),
+    .user_port_wishbone_0_dat_r (wb_dat_r),
+    .user_port_wishbone_0_err   (),
 
-    .rd_remain_space(),
-    .rd_av(sdram_rd_av_wire),
-    .rd_en(cpu_sdram_rd_en),
-    .rd_data(sdram_rd_data_wire),
+    // Control Wishbone (CSR) — connected to CPU 0xC0000000
+    .wb_ctrl_cyc                (cpu_csr_cyc),
+    .wb_ctrl_stb                (cpu_csr_stb),
+    .wb_ctrl_we                 (cpu_csr_we),
+    .wb_ctrl_adr                ({18'd0, cpu_csr_adr}),
+    .wb_ctrl_dat_w              (cpu_csr_dat_w),
+    .wb_ctrl_sel                (cpu_csr_sel),
+    .wb_ctrl_cti                (3'd0),
+    .wb_ctrl_bte                (2'd0),
+    .wb_ctrl_ack                (cpu_csr_ack),
+    .wb_ctrl_dat_r              (cpu_csr_dat_r),
+    .wb_ctrl_err                (),
 
-    .cs(sdram_cs),
-    .ras(sdram_ras),
-    .cas(sdram_cas),
-    .we(sdram_we),
-    .adr(sdram_adr),
-    .ba(sdram_ba),
-    .dqm(sdram_dqm),
-    .dq(sdram_dq),
-
-    .init_fin(sdram_init_fin_wire)
+    // User domain clock/rst outputs (ignored — same as clk/rst)
+    .user_clk                   (),
+    .user_rst                   ()
 );
 
 endmodule

@@ -19,7 +19,27 @@ module LAKKA_pack(
     output [7:0] ext_do,
     input  [7:0] ext_di,
     output       ext_oe,
-    output       ext_rd   // Added for explicit read detection
+    output       ext_rd,  // Added for explicit read detection
+
+    // SDRAM direct Wishbone (0x40000000 region, 32-bit)
+    output        sdram_cyc,
+    output        sdram_stb,
+    output        sdram_we,
+    output [22:0] sdram_adr,   // 32-bit word offset from 0x40000000
+    output [31:0] sdram_dat_w,
+    output  [3:0] sdram_sel,
+    input         sdram_ack,
+    input  [31:0] sdram_dat_r,
+
+    // litedram CSR Wishbone (0xC0000000, wb_ctrl)
+    output        csr_cyc,
+    output        csr_stb,
+    output        csr_we,
+    output [11:0] csr_adr,
+    output [31:0] csr_dat_w,
+    output  [3:0] csr_sel,
+    input         csr_ack,
+    input  [31:0] csr_dat_r
 );
 
     assign ndmreset = 1'b0;
@@ -50,9 +70,15 @@ module LAKKA_pack(
     wire        ibus_valid = ibus_cyc & ibus_stb;
     wire        dbus_valid = dbus_cyc & dbus_stb;
 
-    // Address decode: bit31=0 -> BRAM, bit31=1 -> peripheral
-    wire dbus_to_ram    = dbus_valid & ~dbus_addr[31];
-    wire dbus_to_periph = dbus_valid &  dbus_addr[31];
+    // Address decode:
+    //   bit31=0, bit30=0 -> BRAM  (0x00000000)
+    //   bit31=0, bit30=1 -> SDRAM (0x40000000)
+    //   bit31=1, bit30=0 -> peripheral (0x80000000)
+    //   bit31=1, bit30=1 -> litedram CSR / wb_ctrl (0xC0000000)
+    wire dbus_to_sdram  = dbus_valid & ~dbus_addr[31] &  dbus_addr[30];
+    wire dbus_to_ram    = dbus_valid & ~dbus_addr[31] & ~dbus_addr[30];
+    wire dbus_to_csr    = dbus_valid &  dbus_addr[31] &  dbus_addr[30];
+    wire dbus_to_periph = dbus_valid &  dbus_addr[31] & ~dbus_addr[30];
     // iBus gets RAM only when dBus doesn't need it (dBus priority)
     wire ibus_to_ram    = ibus_valid & ~dbus_to_ram;
 
@@ -72,23 +98,48 @@ module LAKKA_pack(
     reg ibus_ack_r;
     reg dbus_ack_r;
     reg last_dbus_to_periph;
+    reg last_dbus_to_sdram;
+    reg last_dbus_to_csr;
 
     always @(posedge clk) begin
         if (sys_rst) begin
             ibus_ack_r          <= 1'b0;
             dbus_ack_r          <= 1'b0;
             last_dbus_to_periph <= 1'b0;
+            last_dbus_to_sdram  <= 1'b0;
+            last_dbus_to_csr    <= 1'b0;
         end else begin
-            ibus_ack_r          <= ibus_to_ram    & ~ibus_ack_r;
-            dbus_ack_r          <= (dbus_to_ram | dbus_to_periph) & ~dbus_ack_r;
+            ibus_ack_r          <= ibus_to_ram & ~ibus_ack_r;
+            dbus_ack_r          <= ((dbus_to_ram | dbus_to_periph) & ~dbus_ack_r)
+                                 | (dbus_to_sdram & sdram_ack & ~dbus_ack_r)
+                                 | (dbus_to_csr & csr_ack & ~dbus_ack_r);
             last_dbus_to_periph <= dbus_to_periph;
+            last_dbus_to_sdram  <= dbus_to_sdram;
+            last_dbus_to_csr    <= dbus_to_csr;
         end
     end
 
+    // SDRAM direct WB port (0x40000000)
+    assign sdram_cyc   = dbus_cyc;
+    assign sdram_stb   = dbus_to_sdram;
+    assign sdram_we    = dbus_we;
+    assign sdram_adr   = dbus_adr[22:0];
+    assign sdram_dat_w = dbus_dat_mosi;
+    assign sdram_sel   = dbus_sel;
+
+    // litedram CSR WB port (0xC0000000) → wb_ctrl
+    assign csr_cyc   = dbus_cyc;
+    assign csr_stb   = dbus_to_csr;
+    assign csr_we    = dbus_we;
+    assign csr_adr   = dbus_adr[11:0];   // low 12 bits
+    assign csr_dat_w = dbus_dat_mosi;
+    assign csr_sel   = dbus_sel;
+
     // dBus read data mux
-    wire [31:0] dbus_dat_miso = last_dbus_to_periph
-        ? {ext_di, ext_di, ext_di, ext_di}
-        : mem_do;
+    wire [31:0] dbus_dat_miso = last_dbus_to_sdram  ? sdram_dat_r
+                              : last_dbus_to_csr     ? csr_dat_r
+                              : last_dbus_to_periph  ? {ext_di, ext_di, ext_di, ext_di}
+                              : mem_do;
 
     VexRiscv u_cpu (
         .clk                    (clk),
