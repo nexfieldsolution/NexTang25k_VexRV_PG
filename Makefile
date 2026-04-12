@@ -8,7 +8,7 @@ firmware:
 	$(MAKE) -C firmware
 
 bitstream: firmware
-	cd gw_vex && $(GW_SH) build.tcl
+	cd gw_vex && $(GW_SH) build.tcl; test -f impl/pnr/gw_vex.fs
 
 program: bitstream
 	openFPGALoader --board $(BOARD) $(FS)

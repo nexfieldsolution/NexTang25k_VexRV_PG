@@ -15,7 +15,7 @@ module LAKKA_pack(
     output jtag_tdo,
     input  jtag_tck,
 
-    output [9:0] ext_adr,
+    output [11:0] ext_adr,
     output [7:0] ext_do,
     input  [7:0] ext_di,
     output       ext_oe,
@@ -91,7 +91,7 @@ module LAKKA_pack(
     // Peripheral bus
     assign ext_oe  = dbus_to_periph & dbus_we;
     assign ext_rd  = dbus_to_periph & ~dbus_we; // Read Enable
-    assign ext_adr = dbus_addr[9:0];
+    assign ext_adr = dbus_addr[11:0];
     assign ext_do  = dbus_dat_mosi[7:0];
 
     // ACK: 1-cycle pulse per transaction
